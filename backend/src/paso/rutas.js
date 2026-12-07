@@ -4,7 +4,7 @@ import { listarDespachos } from "../despachos.js"
 import { interpretarConsulta } from "../filtros.js"
 import { confirmacion, contenidoSimed, crearCarga, guardarExcelContable, guardarResultadoContable, guardarRevision, leerExcelGuardado, leerResultadoContable, listarCargas, obtenerCarga } from "./almacen.js"
 import { aplicarDocumentos, guardarDocumentos, listarRealizados, registrosParaCruce } from "./documentos.js"
-import { aplicarReferencias, guardarReferencias, REFERENCIAS_CAJA } from "./referencias.js"
+import { aplicarReferencias, guardarReferencias, REFERENCIAS_VALIDAS } from "./referencias.js"
 import { leerExcelContable, leerSimed } from "./simed.js"
 import { actualizarCuenta, autenticar, crearCuenta, eliminarCuenta, listarCuentas } from "./cuentas.js"
 import { abrirSesion, cerrarSesion, sesionDe, tokenDe } from "./sesion.js"
@@ -176,6 +176,22 @@ function documentoLimpio(valor) {
   return texto
 }
 
+function enteroNoNegativo(valor, etiqueta) {
+  if (valor === null || valor === undefined || valor === "") return null
+  const numero = Number(valor)
+  if (!Number.isInteger(numero) || numero < 0) throw fallo(400, `${etiqueta} debe ser un entero mayor o igual a 0.`)
+  return numero
+}
+
+function empaqueDe(item, tipo, etiqueta) {
+  const activo = Boolean(item?.[`${tipo}Activo`] ?? item?.[tipo]?.activo)
+  const crudo = item?.[`${tipo}Cantidad`] ?? item?.[tipo]?.cantidad
+  if (!activo) return { activo: false, cantidad: null }
+  const cantidad = enteroNoNegativo(crudo, etiqueta)
+  if (cantidad === null || cantidad < 1) throw fallo(400, `Si marcas ${etiqueta.toLowerCase()}, indica cuántas son (mínimo 1).`)
+  return { activo: true, cantidad }
+}
+
 function rangoMes(mes) {
   const partes = /^(\d{4})-(\d{2})$/.exec(String(mes || ""))
   if (!partes) return null
@@ -217,13 +233,14 @@ rutasPaso.get("/despachos", async (req, res, next) => {
     const fecha = mes ? mes.desde : String(req.query.fecha || "")
     const hasta = mes ? mes.hasta : fecha
     const filtros = interpretarConsulta({ desde: fecha, hasta, campo: "fecha", pagina: "1", limite: "1" })
-    const registros = await aplicarDocumentos(await listarDespachos(filtros))
+    const crudos = await aplicarDocumentos(await listarDespachos(filtros))
+    const registros = await aplicarDocumentos(totalizarPorCliente(crudos))
     res.json({
       fecha,
       mes: mes ? String(req.query.mes) : null,
       desde: fecha,
       hasta,
-      registros: await aplicarReferencias(totalizarPorCliente(registros), mes ? "" : fecha),
+      registros: await aplicarReferencias(registros, mes ? "" : fecha),
     })
   } catch (error) {
     next(error)
@@ -241,16 +258,28 @@ rutasPaso.put("/documentos", async (req, res, next) => {
       if (!Number.isInteger(detalleId) || !Number.isInteger(vehiculoId) || detalleId < 1 || vehiculoId < 1) {
         throw fallo(400, "Cada fila debe identificar el despacho.")
       }
-      const cantidad = item?.cantidad === null || item?.cantidad === undefined || item?.cantidad === "" ? null : Number(item.cantidad)
+      const cantidad = enteroNoNegativo(item?.cantidad, "La cantidad")
+      const cajas = empaqueDe(item, "cajas", "Cajas")
+      const canastillas = empaqueDe(item, "canastillas", "Canastillas")
+      const bultos = empaqueDe(item, "bultos", "Bultos")
       return {
         detalleId,
         vehiculoId,
         documento: documentoLimpio(item?.documentoSiimed),
-        referencia: /olimp/i.test(String(item?.cliente || ""))
-          ? "30-10-100019"
-          : (REFERENCIAS_CAJA.includes(String(item?.referencia || "")) ? String(item.referencia) : null),
+        referencia: (() => {
+          const enviada = String(item?.referencia || "").trim()
+          if (enviada === "Canastilla") return "Canastilla"
+          if (/olimp/i.test(String(item?.cliente || ""))) return "30-10-100019"
+          return REFERENCIAS_VALIDAS.includes(enviada) ? enviada : null
+        })(),
         cliente: String(item?.cliente || "").trim() || null,
-        cantidad: Number.isFinite(cantidad) ? cantidad : null,
+        cantidad,
+        cajasActivo: cajas.activo,
+        cajasCantidad: cajas.cantidad,
+        canastillasActivo: canastillas.activo,
+        canastillasCantidad: canastillas.cantidad,
+        bultosActivo: bultos.activo,
+        bultosCantidad: bultos.cantidad,
       }
     })
     await guardarDocumentos(registros, sesion.usuario)
@@ -258,7 +287,7 @@ rutasPaso.put("/documentos", async (req, res, next) => {
       const cliente = String(item?.cliente || "").trim()
       const fecha = String(item?.fecha || "").trim()
       const referencia = String(item?.referencia || "").trim()
-      if (!cliente || !/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !REFERENCIAS_CAJA.includes(referencia)) return []
+      if (!cliente || !/^\d{4}-\d{2}-\d{2}$/.test(fecha) || !REFERENCIAS_VALIDAS.includes(referencia)) return []
       return [{ fecha, cliente, referencia }]
     })
     if (referencias.length) await guardarReferencias(referencias, sesion.usuario)

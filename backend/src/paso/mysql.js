@@ -44,6 +44,23 @@ function leerJson(nombre, vacio) {
   }
 }
 
+async function asegurarColumnasDocumento(db) {
+  const [columnas] = await db.query("SHOW COLUMNS FROM documento")
+  const nombres = new Set(columnas.map((columna) => columna.Field))
+  const altas = [
+    ["cajas_activo", "TINYINT(1) NOT NULL DEFAULT 0"],
+    ["cajas_cantidad", "INT NULL"],
+    ["canastillas_activo", "TINYINT(1) NOT NULL DEFAULT 0"],
+    ["canastillas_cantidad", "INT NULL"],
+    ["bultos_activo", "TINYINT(1) NOT NULL DEFAULT 0"],
+    ["bultos_cantidad", "INT NULL"],
+  ]
+  for (const [nombre, definicion] of altas) {
+    if (nombres.has(nombre)) continue
+    await db.query(`ALTER TABLE documento ADD COLUMN ${nombre} ${definicion}`)
+  }
+}
+
 async function importarSiVacio(db) {
   const [documentos] = await db.query("SELECT COUNT(*) AS n FROM documento")
   if (Number(documentos[0].n) === 0) {
@@ -111,11 +128,18 @@ export function prepararMysql() {
           referencia VARCHAR(40) NULL,
           cliente VARCHAR(300) NULL,
           cantidad DECIMAL(14,4) NULL,
+          cajas_activo TINYINT(1) NOT NULL DEFAULT 0,
+          cajas_cantidad INT NULL,
+          canastillas_activo TINYINT(1) NOT NULL DEFAULT 0,
+          canastillas_cantidad INT NULL,
+          bultos_activo TINYINT(1) NOT NULL DEFAULT 0,
+          bultos_cantidad INT NULL,
           usuario VARCHAR(80) NULL,
           fecha VARCHAR(32) NOT NULL,
           PRIMARY KEY (detalle_id, vehiculo_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `)
+      await asegurarColumnasDocumento(db)
       await db.query(`
         CREATE TABLE IF NOT EXISTS referencia_caja (
           fecha CHAR(10) NOT NULL,
@@ -155,8 +179,21 @@ async function consultar(sql, valores) {
   }
 }
 
+function empaqueDeFila(fila) {
+  return {
+    cajasActivo: Boolean(Number(fila.cajas_activo)),
+    cajasCantidad: fila.cajas_cantidad === null || fila.cajas_cantidad === undefined ? null : Number(fila.cajas_cantidad),
+    canastillasActivo: Boolean(Number(fila.canastillas_activo)),
+    canastillasCantidad: fila.canastillas_cantidad === null || fila.canastillas_cantidad === undefined ? null : Number(fila.canastillas_cantidad),
+    bultosActivo: Boolean(Number(fila.bultos_activo)),
+    bultosCantidad: fila.bultos_cantidad === null || fila.bultos_cantidad === undefined ? null : Number(fila.bultos_cantidad),
+  }
+}
+
 export async function leerDocumentosMysql() {
-  const filas = await consultar("SELECT detalle_id, vehiculo_id, documento, referencia, cliente, cantidad, usuario, fecha FROM documento")
+  const filas = await consultar(`SELECT detalle_id, vehiculo_id, documento, referencia, cliente, cantidad,
+    cajas_activo, cajas_cantidad, canastillas_activo, canastillas_cantidad, bultos_activo, bultos_cantidad,
+    usuario, fecha FROM documento`)
   const guardados = {}
   for (const fila of filas) {
     guardados[`${fila.detalle_id}:${fila.vehiculo_id}`] = {
@@ -164,6 +201,7 @@ export async function leerDocumentosMysql() {
       referencia: fila.referencia,
       cliente: fila.cliente,
       cantidad: fila.cantidad === null ? null : Number(fila.cantidad),
+      ...empaqueDeFila(fila),
       usuario: fila.usuario,
       fecha: fila.fecha,
     }
@@ -179,10 +217,33 @@ export async function guardarDocumentosMysql(registros, usuario) {
       continue
     }
     await consultar(
-      `INSERT INTO documento (detalle_id, vehiculo_id, documento, referencia, cliente, cantidad, usuario, fecha)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON DUPLICATE KEY UPDATE documento = VALUES(documento), referencia = VALUES(referencia), cliente = VALUES(cliente), cantidad = VALUES(cantidad), usuario = VALUES(usuario), fecha = VALUES(fecha)`,
-      [registro.detalleId, registro.vehiculoId, registro.documento, registro.referencia || null, registro.cliente || null, registro.cantidad ?? null, usuario, fecha],
+      `INSERT INTO documento (
+         detalle_id, vehiculo_id, documento, referencia, cliente, cantidad,
+         cajas_activo, cajas_cantidad, canastillas_activo, canastillas_cantidad, bultos_activo, bultos_cantidad,
+         usuario, fecha
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         documento = VALUES(documento), referencia = VALUES(referencia), cliente = VALUES(cliente), cantidad = VALUES(cantidad),
+         cajas_activo = VALUES(cajas_activo), cajas_cantidad = VALUES(cajas_cantidad),
+         canastillas_activo = VALUES(canastillas_activo), canastillas_cantidad = VALUES(canastillas_cantidad),
+         bultos_activo = VALUES(bultos_activo), bultos_cantidad = VALUES(bultos_cantidad),
+         usuario = VALUES(usuario), fecha = VALUES(fecha)`,
+      [
+        registro.detalleId,
+        registro.vehiculoId,
+        registro.documento,
+        registro.referencia || null,
+        registro.cliente || null,
+        registro.cantidad ?? null,
+        registro.cajasActivo ? 1 : 0,
+        registro.cajasActivo ? registro.cajasCantidad : null,
+        registro.canastillasActivo ? 1 : 0,
+        registro.canastillasActivo ? registro.canastillasCantidad : null,
+        registro.bultosActivo ? 1 : 0,
+        registro.bultosActivo ? registro.bultosCantidad : null,
+        usuario,
+        fecha,
+      ],
     )
   }
 }

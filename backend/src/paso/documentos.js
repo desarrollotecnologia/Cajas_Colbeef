@@ -45,6 +45,12 @@ export async function guardarDocumentos(registros, usuario) {
       referencia: registro.referencia || null,
       cliente: registro.cliente || null,
       cantidad: registro.cantidad ?? null,
+      cajasActivo: Boolean(registro.cajasActivo),
+      cajasCantidad: registro.cajasActivo ? registro.cajasCantidad ?? null : null,
+      canastillasActivo: Boolean(registro.canastillasActivo),
+      canastillasCantidad: registro.canastillasActivo ? registro.canastillasCantidad ?? null : null,
+      bultosActivo: Boolean(registro.bultosActivo),
+      bultosCantidad: registro.bultosActivo ? registro.bultosCantidad ?? null : null,
       usuario,
       fecha,
     }
@@ -115,15 +121,42 @@ export async function registrosParaCruce(guardados) {
     }))
 }
 
+function empaqueVacio() {
+  return {
+    cajasActivo: false,
+    cajasCantidad: null,
+    canastillasActivo: false,
+    canastillasCantidad: null,
+    bultosActivo: false,
+    bultosCantidad: null,
+  }
+}
+
 export async function aplicarDocumentos(registros, guardados) {
   const fuente = guardados || await leerDocumentos()
   return registros.map((fila) => {
     const guardado = fuente[claveDocumento(fila.detalleId, fila.vehiculoId)]
+    if (!guardado) {
+      return {
+        ...fila,
+        documentoSiimed: fila.documentoSiimed || null,
+        documentoUsuario: null,
+        documentoFecha: null,
+        ...empaqueVacio(),
+      }
+    }
     return {
       ...fila,
-      documentoSiimed: guardado?.documento || null,
-      documentoUsuario: guardado?.usuario || null,
-      documentoFecha: guardado?.fecha || null,
+      documentoSiimed: guardado.documento || fila.documentoSiimed || null,
+      documentoUsuario: guardado.usuario || null,
+      documentoFecha: guardado.fecha || null,
+      cantidad: guardado.cantidad !== null && guardado.cantidad !== undefined ? guardado.cantidad : fila.cantidad,
+      cajasActivo: Boolean(guardado.cajasActivo),
+      cajasCantidad: guardado.cajasActivo ? guardado.cajasCantidad ?? null : null,
+      canastillasActivo: Boolean(guardado.canastillasActivo),
+      canastillasCantidad: guardado.canastillasActivo ? guardado.canastillasCantidad ?? null : null,
+      bultosActivo: Boolean(guardado.bultosActivo),
+      bultosCantidad: guardado.bultosActivo ? guardado.bultosCantidad ?? null : null,
     }
   })
 }
