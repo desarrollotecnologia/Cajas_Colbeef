@@ -812,10 +812,27 @@ async function pantallaCarga(id, opciones = {}) {
   }
 }
 
+const COLUMNAS_REVISION = [
+  "TIPO DE DOCUMENTO",
+  "COMPROBANTE",
+  "NÚMERO",
+  "CÓDIGO LÍNEA",
+  "CÓDIGO GRUPO",
+  "CÓDIGO PRODUCTO",
+  "CÓD. CENTRO DE COSTO",
+  "CÓDIGO SUBCENTRO",
+  "CÓDIGO BODEGA",
+  "DESCRIPCIÓN MOVIMIENTO",
+  "CANTIDAD",
+  "FECHA DOCUMENTO",
+]
+
+const COLUMNA_REGISTRO_LOGISTICA = "FECHA REGISTRO LOGÍSTICA"
+
 function tablaRevision(resultado) {
   const encabezados = resultado.encabezados || []
-  const centro = encabezados.indexOf("CÓD. CENTRO DE COSTO")
-  const cantidad = encabezados.indexOf("CANTIDAD")
+  const indices = Object.fromEntries(COLUMNAS_REVISION.map((nombre) => [nombre, encabezados.indexOf(nombre)]))
+  const columnasCruce = new Set(["TIPO DE DOCUMENTO", "COMPROBANTE", "NÚMERO", "CÓDIGO LÍNEA", "CÓDIGO GRUPO", "CÓDIGO PRODUCTO"])
   const conDiferencias = (resultado.filas || []).filter((fila) => fila.requiereRevision)
   const aviso = resultado.resumen?.sinDiferencias
     ? `<p class="chip chip-ok">Sin diferencias</p>`
@@ -829,18 +846,20 @@ function tablaRevision(resultado) {
       </details>`
     : ""
   const pendientes = (resultado.pendientesLogistica || []).map((linea) => `<li>${escapar(linea.clave)} · ${escapar(linea.motivo)}</li>`).join("")
+  const titulos = [...COLUMNAS_REVISION, COLUMNA_REGISTRO_LOGISTICA]
   const cuerpo = (resultado.filas || []).map((fila) => {
-    const celdas = encabezados.map((encabezado, indice) => {
-      const valor = fila.valores?.[indice] ?? ""
+    const celdas = COLUMNAS_REVISION.map((encabezado) => {
+      const indice = indices[encabezado]
+      const valor = indice >= 0 ? (fila.valores?.[indice] ?? "") : ""
       let detalle = ""
-      const columnasCruce = new Set(["TIPO DE DOCUMENTO", "COMPROBANTE", "NÚMERO", "CÓDIGO LÍNEA", "CÓDIGO GRUPO", "CÓDIGO PRODUCTO"])
-      if (indice === centro && fila.diferencias?.centro) detalle = fila.diferencias.centro.motivo
-      if (indice === cantidad && fila.diferencias?.cantidad) detalle = fila.diferencias.cantidad.motivo
+      if (encabezado === "CÓD. CENTRO DE COSTO" && fila.diferencias?.centro) detalle = fila.diferencias.centro.motivo
+      if (encabezado === "CANTIDAD" && fila.diferencias?.cantidad) detalle = fila.diferencias.cantidad.motivo
       if (fila.diferencias?.cruce && columnasCruce.has(encabezado)) detalle = fila.diferencias.cruce
       const marca = detalle ? ` class="diferencia" tabindex="0" role="button" data-detalle="${escapar(detalle)}" aria-label="Ver detalle de la diferencia"` : ""
-      return `<td${marca}>${escapar(valor)}</td>`
+      return `<td${marca}>${escapar(valor === "" ? "—" : valor)}</td>`
     }).join("")
-    return `<tr>${celdas}</tr>`
+    const registro = fechaVisible(fila.fechaRegistroLogistica) || "—"
+    return `<tr>${celdas}<td>${escapar(registro)}</td></tr>`
   }).join("")
   return `
     <div class="revision-resumen">
@@ -852,7 +871,7 @@ function tablaRevision(resultado) {
       ${resultado.resumen?.sinDiferencias ? "" : `<p id="detalle" class="ayuda">Selecciona una celda marcada para ver el detalle.</p>`}
       ${pendientes ? `<h3>Pendiente de cruce</h3><ul>${pendientes}</ul>` : ""}
     </div>
-    ${envolverTabla(`<div class="tabla-marco tabla-ancha"><table><thead><tr>${encabezados.map((encabezado) => `<th>${escapar(encabezado)}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table></div>`)}
+    ${envolverTabla(`<div class="tabla-marco tabla-ancha"><table><thead><tr>${titulos.map((encabezado) => `<th>${escapar(encabezado)}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table></div>`)}
   `
 }
 

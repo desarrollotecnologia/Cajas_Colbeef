@@ -118,6 +118,7 @@ export async function registrosParaCruce(guardados) {
       referencia: item.referencia || null,
       cliente: item.cliente || null,
       cantidad: item.cantidad ?? null,
+      fechaRegistro: item.fecha || null,
     }))
 }
 

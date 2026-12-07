@@ -211,6 +211,7 @@ function evaluarRegistro(fila, grupos, porDocumento) {
   const diferencias = { centro: null, cantidad: null, cruce: null }
   let cliente = clienteDelH7(porDocumento.get(documento) || [])
   let esperado = null
+  let fechaRegistroLogistica = null
   if (cliente) esperado = revisarCentro(fila, cliente, motivos, diferencias)
   if (!documento || !referencia) {
     const texto = !documento
@@ -230,6 +231,7 @@ function evaluarRegistro(fila, grupos, porDocumento) {
       motivos.push(texto)
     } else {
       const registro = coincidencias[0]
+      fechaRegistroLogistica = registro.fechaRegistro || null
       cliente = registro.cliente || cliente
       if (!cliente) {
         const motivo = "Pendiente de cruce. El H7 de Logística no identifica el cliente."
@@ -259,6 +261,7 @@ function evaluarRegistro(fila, grupos, porDocumento) {
     documento,
     referencia,
     cliente,
+    fechaRegistroLogistica,
     centroRegistrado: textoClave(fila.centro) || null,
     centroEsperado: esperado,
     diferencias,
