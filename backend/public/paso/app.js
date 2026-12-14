@@ -39,6 +39,11 @@ function regresoAdmin() {
   return sesion.perfil === "admin" ? `<p class="regreso"><a href="#admin">Volver al inicio</a></p>` : ""
 }
 
+function enlaceVolver() {
+  if (!sesion.volver) return ""
+  return `<p class="regreso"><a href="${escapar(sesion.volver)}">Volver a la aplicación de origen</a></p>`
+}
+
 function fechaIsoVisible(valor) {
   const texto = String(valor || "")
   if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) {
@@ -82,11 +87,17 @@ function entrada() {
     const datos = new FormData(evento.target)
     aviso.textContent = ""
     try {
-      sesion = await api("/api/paso/sesion", {
+      const cuenta = await api("/api/paso/sesion", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ usuario: datos.get("usuario"), clave: datos.get("clave") }),
       })
+      sesion = {
+        perfil: cuenta.perfil,
+        usuario: cuenta.usuario,
+        cuenta: cuenta.cuenta || null,
+        volver: null,
+      }
       const siguiente = destino(sesion.perfil)
       if (location.hash === `#${siguiente}`) dibujar()
       else location.hash = siguiente
@@ -247,11 +258,81 @@ function tablaDespachos(registros, editable) {
   return envolverTabla(`<div class="tabla-marco tabla-ancha"><table><thead><tr>${encabezados}</tr></thead><tbody>${filas}</tbody></table></div>`)
 }
 
+async function pintarConsultaDespachos(formulario, opciones = {}) {
+  const editable = ruta().seccion !== "contabilidad" && (sesion.perfil === "logistica" || sesion.perfil === "admin")
+  const silencio = Boolean(opciones.silencio)
+  const aviso = vista.querySelector("#aviso")
+  const tabla = vista.querySelector("#tabla")
+  if (!formulario || !tabla) return
+  const periodo = periodoDe(formulario)
+  if (!silencio) {
+    if (aviso) {
+      aviso.textContent = ""
+      aviso.className = "aviso"
+    }
+    tabla.innerHTML = `<p class="estado estado-carga">Consultando los despachos.</p>`
+  }
+  try {
+    const cuerpo = await api(`/api/paso/despachos?${periodo.consulta}`)
+    if (!cuerpo.registros.length) {
+      tabla.innerHTML = `<p class="ayuda">${periodo.modo === "mes" ? "No hay despachos en ese mes." : "No hay despachos para esa fecha."}</p>`
+      return
+    }
+    const pendientes = cuerpo.registros.filter((fila) => !fila.documentoSiimed).length
+    const listos = cuerpo.registros.length - pendientes
+    const periodoTexto = periodo.modo === "mes"
+      ? `${fechaIsoVisible(cuerpo.desde)} al ${fechaIsoVisible(cuerpo.hasta)}`
+      : fechaIsoVisible(cuerpo.desde || cuerpo.fecha)
+    const resumen = `
+      <div class="barra-resultados">
+        <div class="resumen-consulta">
+          <span>Período: <strong>${escapar(periodoTexto)}</strong></span>
+          <span class="chip chip-info">${cuerpo.registros.length} clientes</span>
+          <span class="chip chip-ok">${listos} con documento</span>
+          <span class="chip ${pendientes ? "chip-warn" : "chip-ok"}">${pendientes} sin documento</span>
+          <span class="estado estado-pendiente" id="cambios" hidden>Cambios sin guardar</span>
+        </div>
+        ${editable ? `<button class="btn btn-primary" id="guardar" type="button">Guardar</button>` : ""}
+      </div>`
+    tabla.innerHTML = `${resumen}${tablaDespachos(cuerpo.registros, editable)}<p class="estado" id="aviso-tabla" role="status" aria-live="polite"></p>`
+    vista.querySelector("#guardar")?.addEventListener("click", guardarDocumentos)
+    if (editable) enlazarEdicionDespachos()
+    pegarEncabezado()
+  } catch (error) {
+    if (aviso) {
+      aviso.textContent = error.message
+      aviso.className = "aviso estado-error"
+    }
+    if (!silencio) tabla.innerHTML = ""
+  }
+}
+
+function iniciarRefrescoLogistica() {
+  detenerRefresco()
+  refrescoContable = setInterval(async () => {
+    if (document.hidden) return
+    if (ruta().seccion !== "logistica") {
+      detenerRefresco()
+      return
+    }
+    await cargarRealizados()
+    const cambios = vista.querySelector("#cambios")
+    if (cambios && !cambios.hidden) return
+    const form = vista.querySelector("#consulta")
+    if (!form) return
+    const modo = form.querySelector("[name=modo]")?.value === "mes" ? "mes" : "dia"
+    const valor = form.querySelector(modo === "mes" ? "[name=mes]" : "[name=fecha]")?.value
+    if (!valor) return
+    await pintarConsultaDespachos(form, { silencio: true })
+  }, 15000)
+}
+
 async function pantallaDespachos() {
   const editable = ruta().seccion !== "contabilidad" && (sesion.perfil === "logistica" || sesion.perfil === "admin")
   lede.textContent = `${sesion.usuario} · ${NOMBRES[sesion.perfil]}`
   salir.hidden = false
   panel(`
+    ${enlaceVolver()}
     ${regresoAdmin()}
     <div class="panel-cabecera">
       <h2>${editable ? "Documento SIMED" : "Verificación de documentos"}</h2>
@@ -279,43 +360,9 @@ async function pantallaDespachos() {
   cargarRealizados()
   vista.querySelector("#consulta").addEventListener("submit", async (evento) => {
     evento.preventDefault()
-    const aviso = vista.querySelector("#aviso")
-    const periodo = periodoDe(evento.target)
-    aviso.textContent = ""
-    aviso.className = "aviso"
-    vista.querySelector("#tabla").innerHTML = `<p class="estado estado-carga">Consultando los despachos.</p>`
-    try {
-      const cuerpo = await api(`/api/paso/despachos?${periodo.consulta}`)
-      if (!cuerpo.registros.length) {
-        vista.querySelector("#tabla").innerHTML = `<p class="ayuda">${periodo.modo === "mes" ? "No hay despachos en ese mes." : "No hay despachos para esa fecha."}</p>`
-        return
-      }
-      const pendientes = cuerpo.registros.filter((fila) => !fila.documentoSiimed).length
-      const listos = cuerpo.registros.length - pendientes
-      const periodoTexto = periodo.modo === "mes"
-        ? `${fechaIsoVisible(cuerpo.desde)} al ${fechaIsoVisible(cuerpo.hasta)}`
-        : fechaIsoVisible(cuerpo.desde || cuerpo.fecha)
-      const resumen = `
-        <div class="barra-resultados">
-          <div class="resumen-consulta">
-            <span>Período: <strong>${escapar(periodoTexto)}</strong></span>
-            <span class="chip chip-info">${cuerpo.registros.length} clientes</span>
-            <span class="chip chip-ok">${listos} con documento</span>
-            <span class="chip ${pendientes ? "chip-warn" : "chip-ok"}">${pendientes} sin documento</span>
-            <span class="estado estado-pendiente" id="cambios" hidden>Cambios sin guardar</span>
-          </div>
-          ${editable ? `<button class="btn btn-primary" id="guardar" type="button">Guardar</button>` : ""}
-        </div>`
-      vista.querySelector("#tabla").innerHTML = `${resumen}${tablaDespachos(cuerpo.registros, editable)}<p class="estado" id="aviso-tabla" role="status" aria-live="polite"></p>`
-      vista.querySelector("#guardar")?.addEventListener("click", guardarDocumentos)
-      if (editable) enlazarEdicionDespachos()
-      pegarEncabezado()
-    } catch (error) {
-      aviso.textContent = error.message
-      aviso.className = "aviso estado-error"
-      vista.querySelector("#tabla").innerHTML = ""
-    }
+    await pintarConsultaDespachos(evento.target)
   })
+  if (ruta().seccion === "logistica") iniciarRefrescoLogistica()
 }
 
 function marcarFilaCambiada(fila) {
@@ -619,6 +666,7 @@ function vistaRevision(guardado) {
     : `<p class="ayuda">Carga el Excel una vez. Después queda guardado y el cruce se actualiza con lo que registra Logística.</p>`
   return `
     <div class="revision-fija">
+      ${enlaceVolver()}
       ${regresoAdmin()}
       <div class="panel-cabecera">
         <h2>Paso de comprobantes entre empresas</h2>
@@ -914,6 +962,7 @@ function pantallaAdmin() {
   lede.textContent = `${sesion.usuario} · Administrador`
   salir.hidden = false
   panel(`
+    ${enlaceVolver()}
     <div class="panel-cabecera">
       <h2>Administrador</h2>
       <p class="ayuda">Abre la carga de Logística, la revisión de Contabilidad o las cuentas de acceso.</p>
@@ -1075,7 +1124,7 @@ async function dibujar() {
 
 salir.addEventListener("click", async () => {
   await api("/api/paso/sesion", { method: "DELETE" }).catch(() => {})
-  sesion = { perfil: null, usuario: null }
+  sesion = { perfil: null, usuario: null, cuenta: null, volver: null }
   entrada()
 })
 
@@ -1084,7 +1133,9 @@ window.addEventListener("scroll", pegarEncabezado, { passive: true })
 window.addEventListener("resize", pegarEncabezado)
 
 const actual = await api("/api/paso/sesion")
-sesion = actual.perfil ? actual : { perfil: null, usuario: null }
+sesion = actual.perfil
+  ? { perfil: actual.perfil, usuario: actual.usuario, cuenta: actual.cuenta || null, volver: actual.volver || null }
+  : { perfil: null, usuario: null, cuenta: null, volver: null }
 if (sesion.perfil && location.hash !== `#${destino(sesion.perfil)}` && !puede(ruta().seccion)) location.hash = destino(sesion.perfil)
 else if (sesion.perfil && !location.hash) location.hash = destino(sesion.perfil)
 else dibujar()

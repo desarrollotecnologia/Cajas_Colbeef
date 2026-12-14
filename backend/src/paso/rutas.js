@@ -7,6 +7,7 @@ import { aplicarDocumentos, guardarDocumentos, listarRealizados, registrosParaCr
 import { aplicarReferencias, guardarReferencias, REFERENCIAS_VALIDAS } from "./referencias.js"
 import { leerExcelContable, leerSimed } from "./simed.js"
 import { actualizarCuenta, autenticar, crearCuenta, eliminarCuenta, listarCuentas } from "./cuentas.js"
+import { destinoPuente, verificarTokenPuente } from "./puente.js"
 import { abrirSesion, cerrarSesion, sesionDe, tokenDe } from "./sesion.js"
 import { maestroDesdeEmpresas, validarContraLogistica, validarFilas } from "./validar.js"
 import { totalizarPorCliente } from "./totalizar.js"
@@ -55,7 +56,37 @@ rutasPaso.get("/sesion", (req, res) => {
     res.json({ perfil: null })
     return
   }
-  res.json({ perfil: sesion.perfil, usuario: sesion.usuario, cuenta: sesion.cuenta || null })
+  res.json({
+    perfil: sesion.perfil,
+    usuario: sesion.usuario,
+    cuenta: sesion.cuenta || null,
+    volver: sesion.volver || null,
+  })
+})
+
+/** Entrada SSO desde Inventarios (:8501) o Contabilidad (:7000). */
+rutasPaso.get("/puente", (req, res, next) => {
+  try {
+    const identidad = verificarTokenPuente(req.query?.token)
+    const token = abrirSesion(identidad.perfil, identidad.nombre, identidad.cuenta, {
+      volver: identidad.volver,
+    })
+    res.setHeader(
+      "Set-Cookie",
+      `paso=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`,
+    )
+    res.redirect(302, destinoPuente(identidad.perfil))
+  } catch (error) {
+    if (error.estado) {
+      res.status(error.estado).type("html").send(
+        `<!doctype html><meta charset="utf-8"><title>Cajas</title>`
+        + `<p>${String(error.message).replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))}</p>`
+        + `<p><a href="/">Ir a Cajas</a></p>`,
+      )
+      return
+    }
+    next(error)
+  }
 })
 
 function exigirAdmin(req) {

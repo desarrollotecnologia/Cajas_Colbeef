@@ -9,6 +9,34 @@ import { rutasPaso } from "./paso/rutas.js"
 
 const app = express()
 
+const origenesCors = String(process.env.CORS_ORIGINS || [
+  "http://localhost:8501",
+  "http://127.0.0.1:8501",
+  "http://127.0.0.1:7000",
+  "http://localhost:7000",
+  "http://127.0.0.1:3001",
+  "http://localhost:3001",
+  "http://127.0.0.1:3000",
+].join(","))
+  .split(",")
+  .map((origen) => origen.trim())
+  .filter(Boolean)
+
+app.use((req, res, next) => {
+  const origen = req.headers.origin
+  if (origen && origenesCors.includes(origen)) {
+    res.setHeader("Access-Control-Allow-Origin", origen)
+    res.setHeader("Access-Control-Allow-Credentials", "true")
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type")
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+  }
+  if (req.method === "OPTIONS") {
+    res.status(204).end()
+    return
+  }
+  next()
+})
+
 app.get("/api/salud", async (_req, res, next) => {
   try {
     const { conLectura } = await import("./acceso.js")
