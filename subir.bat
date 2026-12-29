@@ -1,4 +1,5 @@
 @echo off
+setlocal EnableDelayedExpansion
 chcp 65001 >nul
 cd /d "%~dp0"
 
@@ -53,8 +54,9 @@ if exist "docs\manual_usuario_general.docx" git add -- "docs\manual_usuario_gene
 git diff --cached --quiet
 if errorlevel 1 (
   set /p "MENSAJE=Escribe el mensaje del commit: "
-  if "%MENSAJE%"=="" (
+  if "!MENSAJE!"=="" (
     echo El mensaje no puede quedar vacio.
+    git reset >nul
     pause
     exit /b 1
   )
@@ -63,7 +65,7 @@ if errorlevel 1 (
 echo.
 echo Repositorio: %REMOTO%
 echo Rama: %RAMA%
-if not "%MENSAJE%"=="" echo Commit: %MENSAJE%
+if not "!MENSAJE!"=="" echo Commit: !MENSAJE!
 echo.
 set /p "CONFIRMA=Escribe si para subir los cambios: "
 if /i not "%CONFIRMA%"=="si" (
@@ -73,8 +75,8 @@ if /i not "%CONFIRMA%"=="si" (
   exit /b 0
 )
 
-if not "%MENSAJE%"=="" (
-  git commit -m "%MENSAJE%"
+if not "!MENSAJE!"=="" (
+  git commit -m "!MENSAJE!"
   if errorlevel 1 (
     echo No se pudo crear el commit.
     pause

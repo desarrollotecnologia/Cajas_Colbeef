@@ -9,6 +9,7 @@ from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
 SALIDA = Path(__file__).resolve().parent
+IMG = SALIDA / "img"
 VERDE = RGBColor(0x1B, 0x5E, 0x3B)
 TINTA = RGBColor(0x1F, 0x29, 0x37)
 SUAVE = RGBColor(0x4B, 0x55, 0x63)
@@ -108,6 +109,18 @@ def nuevo():
     return doc
 
 
+def figura(doc, nombre, leyenda):
+    ruta = IMG / nombre
+    if not ruta.exists():
+        parrafo(doc, f"[Pantalla pendiente: {nombre}]", italic=True, color=SUAVE, center=True)
+        return
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.add_run().add_picture(str(ruta), width=Cm(16.2))
+    p.paragraph_format.space_after = Pt(2)
+    parrafo(doc, leyenda, italic=True, size=9, color=SUAVE, center=True, space=12)
+
+
 def guardar(doc, nombre):
     ruta = SALIDA / nombre
     doc.save(ruta)
@@ -143,6 +156,12 @@ def manual_general():
         ],
     )
     parrafo(doc, "El portal de WorkColbeef está en http://192.168.20.205:8000.")
+    figura(doc, "01-workcolbeef-ingreso.png", "Figura 1. Ingreso a WorkColbeef.")
+    figura(doc, "02-inventarios-ingreso.png", "Figura 2. Ingreso a Inventarios, desde donde Logística abre Cajas.")
+    figura(doc, "40-inventarios-menu.png", "Figura 3. Menú de Inventarios con el apartado Cajas.")
+    figura(doc, "03-contabilidad-ingreso.png", "Figura 4. Ingreso a Contabilidad.")
+    figura(doc, "60-contabilidad-modulo.png", "Figura 5. Módulo Cajas dentro de Contabilidad. El rol Contabilidad ve Realizados y Cruce.")
+    figura(doc, "04-cajas-ingreso.png", "Figura 6. Ingreso directo a Cajas.")
 
     titulo(doc, "3. Roles")
     tabla(
@@ -193,6 +212,9 @@ def manual_general():
         "Es la misma lista para Logística y Contabilidad. Se actualiza sola cada 15 segundos. "
         "Si todavía no hay documentos, la pantalla indica que Logística aún no los registra.",
     )
+    figura(doc, "10-logistica-realizados.png", "Figura 7. Realizados en la página directa de Cajas.")
+    figura(doc, "13-logistica-documento-referencia.png", "Figura 8. Documento SIMED y referencia que escribe Logística.")
+    figura(doc, "22-contabilidad-diferencias.png", "Figura 9. Diferencias del cruce que revisa Contabilidad.")
 
     titulo(doc, "7. Centro de costo")
     parrafo(
@@ -236,6 +258,10 @@ def manual_logistica():
         ],
     )
     parrafo(doc, "También puede entrar directo en http://192.168.20.205:3002 con el usuario de Cajas que le asignaron. En esa página elija Usuario y Clave, y pulse Entrar. En Documento SIMED, el período se elige en Ver por: Día o Mes.")
+    figura(doc, "01-workcolbeef-ingreso.png", "Figura 1. Ingreso a WorkColbeef.")
+    figura(doc, "02-inventarios-ingreso.png", "Figura 2. Ingreso a Inventarios.")
+    figura(doc, "40-inventarios-menu.png", "Figura 3. En el menú principal elija Cajas.")
+    figura(doc, "04-cajas-ingreso.png", "Figura 4. Ingreso directo a Cajas.")
 
     titulo(doc, "3. Realizados")
     parrafo(
@@ -243,6 +269,8 @@ def manual_logistica():
         "Abra Realizados para ver los documentos ya guardados. La lista es la misma que ve Contabilidad y se actualiza cada 15 segundos. "
         "Logística consulta esta lista. Eliminar un documento cargado por error le corresponde al administrador.",
     )
+    figura(doc, "41-inventarios-logistica-realizados.png", "Figura 5. Realizados dentro de Inventarios.")
+    figura(doc, "10-logistica-realizados.png", "Figura 6. Realizados en la página directa de Cajas.")
 
     titulo(doc, "4. Consultar los despachos")
     pasos(
@@ -259,6 +287,11 @@ def manual_logistica():
         "Cada renglón es un cliente de ese despacho. La fecha, el cliente, la cantidad, el lote, el producto, la placa y el resto salen de SIRT. "
         "Las filas sin documento quedan marcadas como pendientes.",
     )
+    figura(doc, "42-inventarios-logistica-documento.png", "Figura 7. Consulta por día o mes en Inventarios.")
+    figura(doc, "43-inventarios-logistica-despachos.png", "Figura 8. Resumen de despachos después de Consultar.")
+    figura(doc, "11-logistica-documento.png", "Figura 9. Consulta en la página directa de Cajas.")
+    figura(doc, "12-logistica-despachos.png", "Figura 10. Despachos del día en la página directa.")
+    figura(doc, "13-logistica-documento-referencia.png", "Figura 11. Desplace la tabla para escribir el documento SIMED y la referencia.")
 
     titulo(doc, "5. Qué debe escribir")
     tabla(
@@ -331,6 +364,8 @@ def manual_contabilidad():
         "Si no ve el módulo Cajas, su cuenta de Contabilidad todavía no tiene ese acceso. Pídalo a quien administra Contabilidad. "
         "También puede entrar directo en http://192.168.20.205:3002 con el usuario de Cajas que le asignaron.",
     )
+    figura(doc, "03-contabilidad-ingreso.png", "Figura 1. Ingreso a Contabilidad.")
+    figura(doc, "04-cajas-ingreso.png", "Figura 2. Ingreso directo a Cajas.")
 
     titulo(doc, "3. Realizados")
     parrafo(
@@ -338,6 +373,7 @@ def manual_contabilidad():
         "Realizados muestra los documentos que Logística ya guardó: día del cargue, documento, cliente, referencia y cantidad. "
         "La lista se actualiza sola cada 15 segundos. Úsela para saber qué despachos ya quedaron listos para cruzar.",
     )
+    figura(doc, "20-contabilidad-realizados.png", "Figura 3. Realizados en la página directa de Cajas.")
 
     titulo(doc, "4. Cargar el Excel")
     pasos(
@@ -354,6 +390,8 @@ def manual_contabilidad():
         "El Excel se carga una vez y queda guardado. Al volver a abrir Cajas, el cruce se hace de nuevo con ese archivo. "
         "Si necesita cambiarlo, elija el archivo nuevo y pulse Reemplazar y cruzar.",
     )
+    figura(doc, "62-contabilidad-cajas-cruce.png", "Figura 4. Cruce dentro de Contabilidad. El rol Contabilidad ve Realizados y Cruce.")
+    figura(doc, "21-contabilidad-cruce.png", "Figura 5. Cruce en la página directa de Cajas.")
 
     titulo(doc, "5. Leer el resultado")
     tabla(
@@ -366,6 +404,7 @@ def manual_contabilidad():
         ],
     )
     parrafo(doc, "El cruce se actualiza solo cada 15 segundos, con lo último que Logística haya guardado.")
+    figura(doc, "22-contabilidad-diferencias.png", "Figura 6. Diferencias, con el motivo en Qué revisar.")
 
     titulo(doc, "6. Qué revisa el cruce")
     vinetas(
@@ -436,6 +475,9 @@ def manual_administrador():
             "Directo: http://192.168.20.205:3002, con su usuario de administrador de Cajas.",
         ],
     )
+    figura(doc, "30-admin-inicio.png", "Figura 1. Inicio del administrador en la página directa de Cajas.")
+    figura(doc, "50-inventarios-admin-cajas.png", "Figura 2. Cajas del administrador dentro de Inventarios.")
+    figura(doc, "60-contabilidad-modulo.png", "Figura 3. Cajas del administrador dentro de Contabilidad, con todos los apartados.")
 
     titulo(doc, "3. Documento SIMED")
     parrafo(
@@ -444,6 +486,8 @@ def manual_administrador():
         "Las reglas son las mismas: Olímpica queda en 30-10-100019, los demás usan una referencia válida, y si marca cajas o canastillas debe indicar la cantidad.",
     )
     parrafo(doc, "El detalle del registro está en el manual de Logística.")
+    figura(doc, "63-contabilidad-admin-documento.png", "Figura 4. Documento SIMED del administrador en Contabilidad.")
+    figura(doc, "33-admin-logistica.png", "Figura 5. Realizados del administrador, con la opción Eliminar.")
 
     titulo(doc, "4. Cruce")
     parrafo(
@@ -452,6 +496,8 @@ def manual_administrador():
         "En Inventarios el botón se llama Cargar y cruzar, también cuando reemplaza el archivo. En Contabilidad y en la página directa, si ya hay un archivo, el botón dice Reemplazar y cruzar. "
         "El detalle del cruce está en el manual de Contabilidad.",
     )
+    figura(doc, "51-inventarios-admin-cruce.png", "Figura 6. Cruce del administrador en Inventarios.")
+    figura(doc, "34-admin-contabilidad.png", "Figura 7. Revisión de Contabilidad abierta por el administrador.")
 
     titulo(doc, "5. Eliminar un documento cargado por error")
     pasos(
@@ -467,6 +513,7 @@ def manual_administrador():
         doc,
         "Elimine solo el documento equivocado. Después de borrarlo, Logística puede volver a consultar el despacho y guardar el documento correcto.",
     )
+    figura(doc, "61-contabilidad-cajas-realizados.png", "Figura 8. En Contabilidad, el administrador elimina el documento desde la fila.")
 
     titulo(doc, "6. Cuentas de Cajas")
     parrafo(doc, "En Usuarios o Cuentas puede crear, editar y eliminar las cuentas con las que se entra a Cajas.")
@@ -491,6 +538,9 @@ def manual_administrador():
             "Logística y Contabilidad no ven este apartado.",
         ],
     )
+    figura(doc, "31-admin-usuarios.png", "Figura 9. Cuentas en la página directa de Cajas.")
+    figura(doc, "52-inventarios-admin-cuentas.png", "Figura 10. Cuentas del administrador en Inventarios.")
+    figura(doc, "64-contabilidad-admin-usuarios.png", "Figura 11. Usuarios del administrador en Contabilidad.")
 
     titulo(doc, "7. Uso del programa")
     parrafo(
@@ -498,6 +548,7 @@ def manual_administrador():
         "La guía Uso del programa solo la ve el administrador. Resume el trabajo de Logística, el de Contabilidad y las reglas de las cuentas. "
         "Los manuales de cada rol amplían esos pasos.",
     )
+    figura(doc, "32-admin-uso.png", "Figura 12. Uso del programa, visible solo para el administrador.")
 
     titulo(doc, "8. Qué revisar cuando alguien no puede trabajar")
     vinetas(
