@@ -1,15 +1,17 @@
+import { createHmac, timingSafeEqual } from "node:crypto"
 import express, { Router } from "express"
 import { conexion } from "../db.js"
 import { listarDespachos } from "../despachos.js"
 import { interpretarConsulta } from "../filtros.js"
 import { confirmacion, contenidoSimed, crearCarga, guardarExcelContable, guardarResultadoContable, guardarRevision, leerExcelGuardado, leerResultadoContable, listarCargas, obtenerCarga } from "./almacen.js"
-import { aplicarDocumentos, guardarDocumentos, listarRealizados, registrosParaCruce } from "./documentos.js"
+import { aplicarDocumentos, eliminarDocumento, guardarDocumentos, listarRealizados, registrosParaCruce } from "./documentos.js"
 import { aplicarReferencias, guardarReferencias, REFERENCIAS_VALIDAS } from "./referencias.js"
 import { leerExcelContable, leerSimed } from "./simed.js"
 import { actualizarCuenta, autenticar, crearCuenta, eliminarCuenta, listarCuentas } from "./cuentas.js"
-import { abrirSesion, cerrarSesion, sesionDe, tokenDe } from "./sesion.js"
+import { abrirSesion, cerrarSesion, perfilValido, sesionDe, tokenDe } from "./sesion.js"
 import { maestroDesdeEmpresas, validarContraLogistica, validarFilas } from "./validar.js"
 import { totalizarPorCliente } from "./totalizar.js"
+import { completarDesdeExcel, documentosNuevos } from "./excelLogistica.js"
 
 export const rutasPaso = Router()
 rutasPaso.use(express.json({ limit: "1mb" }))
@@ -31,9 +33,66 @@ function exigir(req, perfil) {
   return sesion
 }
 
-rutasPaso.post("/sesion", (req, res, next) => {
+function volverSeguro(valor) {
+  const texto = String(valor || "").trim()
+  if (!texto || texto.length > 2000) return null
   try {
-    const cuenta = autenticar(req.body?.usuario, req.body?.clave)
+    const url = new URL(texto)
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null
+    return texto
+  } catch {
+    return null
+  }
+}
+
+function identidadPuente(token) {
+  const secreto = process.env.PUENTE_SECRETO || ""
+  if (!token || !secreto || !String(token).includes(".")) return null
+  const corte = String(token).lastIndexOf(".")
+  const payload = String(token).slice(0, corte)
+  const firma = String(token).slice(corte + 1)
+  const esperado = createHmac("sha256", secreto).update(payload).digest("hex")
+  const a = Buffer.from(firma)
+  const b = Buffer.from(esperado)
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null
+  try {
+    const pad = "=".repeat((4 - (payload.length % 4)) % 4)
+    const datos = JSON.parse(Buffer.from(payload + pad, "base64url").toString("utf8"))
+    if (!datos || typeof datos !== "object") return null
+    if (Number(datos.exp || 0) < Date.now() / 1000) return null
+    const cuenta = String(datos.cuenta || "").trim().toLowerCase()
+    const perfil = String(datos.perfil || "")
+    if (!cuenta || !perfilValido(perfil)) return null
+    return {
+      cuenta,
+      nombre: String(datos.nombre || cuenta).trim() || cuenta,
+      perfil,
+      volver: volverSeguro(datos.volver),
+    }
+  } catch {
+    return null
+  }
+}
+
+// Contabilidad abre Cajas con la misma sesión (firma HMAC). No crea usuarios aquí.
+rutasPaso.get("/puente", (req, res, next) => {
+  try {
+    const identidad = identidadPuente(req.query?.token)
+    if (!identidad) throw fallo(401, "El enlace de Contabilidad no es válido o ya venció.")
+    const token = abrirSesion(identidad.perfil, identidad.nombre, identidad.cuenta, identidad.volver)
+    res.setHeader("Set-Cookie", `paso=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`)
+    const destino = identidad.perfil === "admin" ? "/#admin"
+      : identidad.perfil === "logistica" ? "/#logistica"
+      : "/#contabilidad"
+    res.redirect(302, destino)
+  } catch (error) {
+    next(error)
+  }
+})
+
+rutasPaso.post("/sesion", async (req, res, next) => {
+  try {
+    const cuenta = await autenticar(req.body?.usuario, req.body?.clave)
     if (!cuenta) throw fallo(401, "Usuario o clave incorrectos.")
     const token = abrirSesion(cuenta.perfil, cuenta.usuario, cuenta.cuenta)
     res.setHeader("Set-Cookie", `paso=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=43200`)
@@ -55,7 +114,9 @@ rutasPaso.get("/sesion", (req, res) => {
     res.json({ perfil: null })
     return
   }
-  res.json({ perfil: sesion.perfil, usuario: sesion.usuario, cuenta: sesion.cuenta || null })
+  const cuerpo = { perfil: sesion.perfil, usuario: sesion.usuario, cuenta: sesion.cuenta || null }
+  if (sesion.volver) cuerpo.volver = sesion.volver
+  res.json(cuerpo)
 })
 
 function exigirAdmin(req) {
@@ -65,40 +126,40 @@ function exigirAdmin(req) {
   return sesion
 }
 
-rutasPaso.get("/usuarios", (req, res, next) => {
+rutasPaso.get("/usuarios", async (req, res, next) => {
   try {
     exigirAdmin(req)
-    res.json(listarCuentas())
+    res.json(await listarCuentas())
   } catch (error) {
     next(error)
   }
 })
 
-rutasPaso.post("/usuarios", (req, res, next) => {
+rutasPaso.post("/usuarios", async (req, res, next) => {
   try {
     exigirAdmin(req)
-    res.status(201).json(crearCuenta(req.body || {}))
+    res.status(201).json(await crearCuenta(req.body || {}))
   } catch (error) {
     next(error)
   }
 })
 
-rutasPaso.put("/usuarios/:usuario", (req, res, next) => {
+rutasPaso.put("/usuarios/:usuario", async (req, res, next) => {
   try {
     exigirAdmin(req)
-    res.json(actualizarCuenta(req.params.usuario, req.body || {}))
+    res.json(await actualizarCuenta(req.params.usuario, req.body || {}))
   } catch (error) {
     next(error)
   }
 })
 
-rutasPaso.delete("/usuarios/:usuario", (req, res, next) => {
+rutasPaso.delete("/usuarios/:usuario", async (req, res, next) => {
   try {
     const sesion = exigirAdmin(req)
     if (sesion.cuenta && sesion.cuenta === String(req.params.usuario)) {
       throw fallo(400, "No puedes eliminar el usuario con el que entraste.")
     }
-    eliminarCuenta(req.params.usuario)
+    await eliminarCuenta(req.params.usuario)
     res.json({ ok: true })
   } catch (error) {
     next(error)
@@ -234,7 +295,11 @@ rutasPaso.get("/despachos", async (req, res, next) => {
     const hasta = mes ? mes.hasta : fecha
     const filtros = interpretarConsulta({ desde: fecha, hasta, campo: "fecha", pagina: "1", limite: "1" })
     const crudos = await aplicarDocumentos(await listarDespachos(filtros))
-    const registros = await aplicarDocumentos(totalizarPorCliente(crudos))
+    const base = await aplicarDocumentos(totalizarPorCliente(crudos))
+    const registros = completarDesdeExcel(base)
+    const { nuevos, referencias } = documentosNuevos(base, registros)
+    if (nuevos.length) await guardarDocumentos(nuevos, "Excel despacho")
+    if (referencias.length) await guardarReferencias(referencias, "Excel despacho")
     res.json({
       fecha,
       mes: mes ? String(req.query.mes) : null,
@@ -242,6 +307,16 @@ rutasPaso.get("/despachos", async (req, res, next) => {
       hasta,
       registros: await aplicarReferencias(registros, mes ? "" : fecha),
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+rutasPaso.delete("/documentos/:detalleId/:vehiculoId", async (req, res, next) => {
+  try {
+    exigirAdmin(req)
+    await eliminarDocumento(req.params.detalleId, req.params.vehiculoId)
+    res.json({ ok: true })
   } catch (error) {
     next(error)
   }

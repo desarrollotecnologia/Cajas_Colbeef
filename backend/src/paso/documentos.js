@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { guardarDocumentosMysql, leerDocumentosMysql, usarMysql } from "./mysql.js"
+import { eliminarDocumentoMysql, guardarDocumentosMysql, leerDocumentosMysql, usarMysql } from "./mysql.js"
 
 const raiz = process.env.PASO_DATOS || join(dirname(fileURLToPath(import.meta.url)), "..", "..", "data", "paso")
 
@@ -89,16 +89,21 @@ function compararDocumento(a, b) {
 
 export async function listarRealizados(guardados, filtro = {}) {
   const fuente = guardados || await leerDocumentos()
-  return Object.values(fuente)
-    .filter((item) => item?.documento)
-    .map((item) => ({
-      documento: item.documento,
-      referencia: item.referencia || null,
-      cliente: item.cliente || null,
-      cantidad: item.cantidad ?? null,
-      usuario: item.usuario || null,
-      fecha: item.fecha || null,
-    }))
+  return Object.entries(fuente)
+    .filter(([, item]) => item?.documento)
+    .map(([clave, item]) => {
+      const [detalle, vehiculo] = clave.split(":")
+      return {
+        detalleId: Number(detalle),
+        vehiculoId: Number(vehiculo),
+        documento: item.documento,
+        referencia: item.referencia || null,
+        cliente: item.cliente || null,
+        cantidad: item.cantidad ?? null,
+        usuario: item.usuario || null,
+        fecha: item.fecha || null,
+      }
+    })
     .filter((item) => {
       const dia = diaEnBogota(item.fecha)
       if (filtro.fecha) return dia === filtro.fecha
@@ -106,6 +111,35 @@ export async function listarRealizados(guardados, filtro = {}) {
       return true
     })
     .sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")) || compararDocumento(a, b))
+}
+
+export async function eliminarDocumento(detalleId, vehiculoId) {
+  const detalle = Number(detalleId)
+  const vehiculo = Number(vehiculoId)
+  if (!Number.isInteger(detalle) || !Number.isInteger(vehiculo) || vehiculo < 1) {
+    const error = new Error("No se pudo identificar el documento.")
+    error.estado = 400
+    throw error
+  }
+  if (usarMysql()) {
+    const borrados = await eliminarDocumentoMysql(detalle, vehiculo)
+    if (!borrados) {
+      const error = new Error("No existe ese documento.")
+      error.estado = 404
+      throw error
+    }
+    return { ok: true }
+  }
+  const guardados = leerArchivo()
+  const clave = claveDocumento(detalle, vehiculo)
+  if (!guardados[clave]?.documento) {
+    const error = new Error("No existe ese documento.")
+    error.estado = 404
+    throw error
+  }
+  delete guardados[clave]
+  writeFileSync(ruta(), JSON.stringify(guardados), "utf8")
+  return { ok: true }
 }
 
 export async function registrosParaCruce(guardados) {

@@ -169,6 +169,22 @@ test("solo Logística guarda el documento SIMED", async () => {
   assert.equal(guardado.status, 200)
 })
 
+test("solo el administrador elimina un documento realizado", async () => {
+  const logistica = await entrar("logistica")
+  await fetch(`${base}/api/paso/documentos`, {
+    method: "PUT",
+    headers: { cookie: logistica, "content-type": "application/json" },
+    body: JSON.stringify({ registros: [{ detalleId: 55, vehiculoId: 66, documentoSiimed: "H7-999", cliente: OLIMPICA, referencia: "30-10-100019", cantidad: 1 }] }),
+  })
+  const denegado = await fetch(`${base}/api/paso/documentos/55/66`, { method: "DELETE", headers: { cookie: logistica } })
+  assert.equal(denegado.status, 403)
+  const admin = await entrar("admin")
+  const borrado = await fetch(`${base}/api/paso/documentos/55/66`, { method: "DELETE", headers: { cookie: admin } })
+  assert.equal(borrado.status, 200)
+  const otraVez = await fetch(`${base}/api/paso/documentos/55/66`, { method: "DELETE", headers: { cookie: admin } })
+  assert.equal(otraVez.status, 404)
+})
+
 test("el administrador entra a la carga y a la revisión", async () => {
   const admin = await entrar("admin")
   const sesion = await fetch(`${base}/api/paso/sesion`, { headers: { cookie: admin } })
@@ -190,11 +206,11 @@ test("el administrador agrega, edita y elimina usuarios", async () => {
   const correo = await fetch(`${base}/api/paso/usuarios`, {
     method: "POST",
     headers: { cookie: admin, "content-type": "application/json" },
-    body: JSON.stringify({ usuario: "coordinacion.logistico@colbeef.", nombre: "Mauricio", perfil: "logistica", clave: "mauricio" }),
+    body: JSON.stringify({ usuario: "coordinacion.logistico@colbeef.com", nombre: "Mauricio", perfil: "logistica", clave: "mauricio" }),
   })
   assert.equal(correo.status, 201)
-  assert.equal((await correo.json()).usuario, "coordinacion.logistico@colbeef.")
-  await fetch(`${base}/api/paso/usuarios/${encodeURIComponent("coordinacion.logistico@colbeef.")}`, { method: "DELETE", headers: { cookie: admin } })
+  assert.equal((await correo.json()).usuario, "coordinacion.logistico@colbeef.com")
+  await fetch(`${base}/api/paso/usuarios/${encodeURIComponent("coordinacion.logistico@colbeef.com")}`, { method: "DELETE", headers: { cookie: admin } })
 
   const conEspacios = await fetch(`${base}/api/paso/usuarios`, {
     method: "POST",

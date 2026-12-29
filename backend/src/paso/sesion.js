@@ -28,10 +28,12 @@ export function perfilValido(perfil) {
   return PERFILES.has(perfil)
 }
 
-export function abrirSesion(perfil, usuario, cuenta) {
+export function abrirSesion(perfil, usuario, cuenta, volver = null) {
   const sesiones = leer()
   const token = randomUUID()
-  sesiones[token] = { perfil, usuario, cuenta: cuenta || null, desde: new Date().toISOString() }
+  const registro = { perfil, usuario, cuenta: cuenta || null, desde: new Date().toISOString() }
+  if (volver) registro.volver = volver
+  sesiones[token] = registro
   guardar(sesiones)
   return token
 }

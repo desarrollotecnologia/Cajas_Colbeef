@@ -6,6 +6,7 @@ import { libroExcel } from "./excel.js"
 import { interpretarConsulta, paginacionDe } from "./filtros.js"
 import { prepararMysql } from "./paso/mysql.js"
 import { rutasPaso } from "./paso/rutas.js"
+import { adjuntarServicio } from "./paso/servicio.js"
 
 const app = express()
 
@@ -46,6 +47,7 @@ app.get("/api/despachos-fuera-de-planta", async (req, res, next) => {
   }
 })
 
+app.use("/api/paso", adjuntarServicio)
 app.use("/api/paso", express.json({ limit: "1mb" }), rutasPaso)
 
 const publico = join(dirname(fileURLToPath(import.meta.url)), "..", "public")
@@ -79,9 +81,10 @@ app.use((error, _req, res, _next) => {
 const esPrincipal = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (esPrincipal) {
   const puerto = Number(process.env.PORT || 3000)
-  const servidor = app.listen(puerto, "127.0.0.1", () => {
+  const anfitrion = process.env.HOST || "0.0.0.0"
+  const servidor = app.listen(puerto, anfitrion, () => {
     prepararMysql()
-      .then(() => console.log(`Box Beef escucha en http://127.0.0.1:${puerto}`))
+      .then(() => console.log(`Box Beef escucha en http://${anfitrion}:${puerto}`))
       .catch((error) => {
         console.error("mysql", error.code || error.message)
         process.exit(1)

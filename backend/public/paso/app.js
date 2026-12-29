@@ -4,6 +4,7 @@ const salir = document.querySelector("#salir")
 
 let sesion = { perfil: null, usuario: null }
 let refrescoContable = 0
+const memoriaPestanas = {}
 
 function escapar(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, (caracter) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[caracter])
@@ -25,6 +26,50 @@ async function api(url, opciones = {}) {
 
 function panel(html) {
   vista.innerHTML = `<section class="panel glass">${html}</section>`
+}
+
+function recordarDesplegables(raiz) {
+  if (!raiz) return
+  const clave = raiz.querySelector("[data-vista]")?.dataset.vista || "vista"
+  if (!memoriaPestanas[clave]) memoriaPestanas[clave] = { pestana: "", abiertos: {} }
+  const memoria = memoriaPestanas[clave]
+  raiz.querySelectorAll("details[data-desplegable]").forEach((detalle) => {
+    if (detalle.dataset.desplegable in memoria.abiertos) detalle.open = memoria.abiertos[detalle.dataset.desplegable]
+    if (detalle.dataset.toggleListo) return
+    detalle.dataset.toggleListo = "1"
+    detalle.addEventListener("toggle", () => {
+      memoria.abiertos[detalle.dataset.desplegable] = detalle.open
+    })
+  })
+}
+
+function enlazarPestanas(raiz) {
+  if (!raiz || raiz.dataset.pestanasListas) return
+  raiz.dataset.pestanasListas = "1"
+  const clave = raiz.querySelector("[data-vista]")?.dataset.vista || "vista"
+  if (!memoriaPestanas[clave]) memoriaPestanas[clave] = { pestana: "", abiertos: {} }
+  const memoria = memoriaPestanas[clave]
+  const mostrar = (id) => {
+    raiz.querySelectorAll("[data-panel]").forEach((panelVista) => {
+      panelVista.hidden = panelVista.dataset.panel !== id
+    })
+    raiz.querySelectorAll(".pestana").forEach((boton) => {
+      boton.classList.toggle("activa", boton.dataset.pestana === id)
+      boton.setAttribute("aria-selected", boton.dataset.pestana === id ? "true" : "false")
+    })
+    memoria.pestana = id
+  }
+  raiz.querySelectorAll(".pestana").forEach((boton) => {
+    boton.addEventListener("click", () => mostrar(boton.dataset.pestana))
+  })
+  raiz.querySelectorAll("details[data-desplegable]").forEach((detalle) => {
+    if (detalle.dataset.desplegable in memoria.abiertos) detalle.open = memoria.abiertos[detalle.dataset.desplegable]
+    detalle.addEventListener("toggle", () => {
+      memoria.abiertos[detalle.dataset.desplegable] = detalle.open
+    })
+  })
+  mostrar(memoria.pestana || raiz.querySelector(".pestana")?.dataset.pestana || "")
+  recordarDesplegables(raiz)
 }
 
 const NOMBRES = { logistica: "Logística", contabilidad: "Contabilidad", admin: "Administrador" }
@@ -259,22 +304,36 @@ async function pantallaDespachos() {
         ? "La fecha, el cliente, la cantidad y el resto salen de SIRT. El documento SIMED y la referencia de la caja los escribe Logística. Contabilidad carga el Excel."
         : "Revisa el documento SIMED que escribió Logística. Lo vacío todavía no tiene identificador."}</p>
     </div>
-    <details class="desplegable realizado">
-      <summary>Realizados <span id="realizados-cuenta"></span></summary>
-      <div class="cuerpo" id="realizados-tabla"><p class="estado estado-carga">Cargando los realizados.</p></div>
-    </details>
-    <form id="consulta" class="barra-filtros">
-      ${filtroPeriodo()}
-      <button class="btn btn-secondary" type="submit">Consultar</button>
-    </form>
-    <p class="leyenda" aria-hidden="true">
-      <span class="leyenda-item"><span class="leyenda-muestra sirt"></span> Dato SIRT</span>
-      <span class="leyenda-item"><span class="leyenda-muestra editable"></span> Editable</span>
-      <span class="leyenda-item"><span class="leyenda-muestra pendiente"></span> Pendiente</span>
-    </p>
-    <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
-    <div id="tabla"></div>
+    <div class="pestanas" role="tablist" data-vista="logistica">
+      <button type="button" class="pestana activa" data-pestana="realizados">Realizados</button>
+      <button type="button" class="pestana" data-pestana="documento">Documento SIMED</button>
+    </div>
+    <section data-panel="realizados">
+      <details class="desplegable realizado" data-desplegable="realizados" open>
+        <summary>Realizados <span id="realizados-cuenta"></span></summary>
+        <div class="cuerpo" id="realizados-tabla"><p class="estado estado-carga">Cargando los realizados.</p></div>
+      </details>
+    </section>
+    <section data-panel="documento" hidden>
+      <details class="desplegable" data-desplegable="despachos" open>
+        <summary>Despachos <span id="despachos-cuenta"></span></summary>
+        <div class="cuerpo">
+          <form id="consulta" class="barra-filtros">
+            ${filtroPeriodo()}
+            <button class="btn btn-secondary" type="submit">Consultar</button>
+          </form>
+          <p class="leyenda" aria-hidden="true">
+            <span class="leyenda-item"><span class="leyenda-muestra sirt"></span> Dato SIRT</span>
+            <span class="leyenda-item"><span class="leyenda-muestra editable"></span> Editable</span>
+            <span class="leyenda-item"><span class="leyenda-muestra pendiente"></span> Pendiente</span>
+          </p>
+          <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
+          <div id="tabla"></div>
+        </div>
+      </details>
+    </section>
   `)
+  enlazarPestanas(vista.querySelector(".panel"))
   enlazarPeriodo(vista.querySelector("#consulta"))
   cargarRealizados()
   vista.querySelector("#consulta").addEventListener("submit", async (evento) => {
@@ -287,6 +346,8 @@ async function pantallaDespachos() {
     try {
       const cuerpo = await api(`/api/paso/despachos?${periodo.consulta}`)
       if (!cuerpo.registros.length) {
+        const cuenta = vista.querySelector("#despachos-cuenta")
+        if (cuenta) cuenta.textContent = "0"
         vista.querySelector("#tabla").innerHTML = `<p class="ayuda">${periodo.modo === "mes" ? "No hay despachos en ese mes." : "No hay despachos para esa fecha."}</p>`
         return
       }
@@ -306,6 +367,8 @@ async function pantallaDespachos() {
           </div>
           ${editable ? `<button class="btn btn-primary" id="guardar" type="button">Guardar</button>` : ""}
         </div>`
+      const cuentaDespachos = vista.querySelector("#despachos-cuenta")
+      if (cuentaDespachos) cuentaDespachos.textContent = String(cuerpo.registros.length)
       vista.querySelector("#tabla").innerHTML = `${resumen}${tablaDespachos(cuerpo.registros, editable)}<p class="estado" id="aviso-tabla" role="status" aria-live="polite"></p>`
       vista.querySelector("#guardar")?.addEventListener("click", guardarDocumentos)
       if (editable) enlazarEdicionDespachos()
@@ -410,6 +473,39 @@ function empaqueDeFila(fila, tipo) {
   return { activo: true, cantidad: valido ? cantidad : null, invalido: !valido }
 }
 
+function filasRealizados(lista, { conEliminar = false } = {}) {
+  const filas = lista || []
+  if (!filas.length) return ""
+  const admin = conEliminar && sesion.perfil === "admin"
+  const cabeza = admin
+    ? `<tr><th>DÍA DEL CARGUE</th><th>DOCUMENTO</th><th>CLIENTE</th><th>REFERENCIA</th><th class="num">CANTIDAD</th><th></th></tr>`
+    : `<tr><th>DÍA DEL CARGUE</th><th>DOCUMENTO</th><th>CLIENTE</th><th>REFERENCIA</th><th class="num">CANTIDAD</th></tr>`
+  const cuerpo = filas.map((fila) => {
+    const base = `<td>${escapar(diaVisible(fila.fecha) || "—")}</td><td>${escapar(fila.documento)}</td><td>${escapar(fila.cliente || "—")}</td><td>${escapar(fila.referencia || "—")}</td><td class="num">${escapar(fila.cantidad ?? "—")}</td>`
+    if (!admin) return `<tr>${base}</tr>`
+    return `<tr>${base}<td class="acciones"><button class="btn btn-ghost" type="button" data-borrar-doc="${fila.detalleId}" data-borrar-veh="${fila.vehiculoId}" data-borrar-nombre="${escapar(fila.documento)}">Eliminar</button></td></tr>`
+  }).join("")
+  return `<div class="tabla-marco tabla-diferencias"><table><thead>${cabeza}</thead><tbody>${cuerpo}</tbody></table></div>`
+}
+
+function enlazarBorrarRealizados(contenedor, alBorrar) {
+  if (sesion.perfil !== "admin" || !contenedor) return
+  contenedor.querySelectorAll("[data-borrar-doc]").forEach((boton) => {
+    boton.addEventListener("click", async () => {
+      const documento = boton.dataset.borrarNombre || "este documento"
+      if (!confirm(`Eliminar el documento ${documento}?`)) return
+      boton.disabled = true
+      try {
+        await api(`/api/paso/documentos/${encodeURIComponent(boton.dataset.borrarDoc)}/${encodeURIComponent(boton.dataset.borrarVeh)}`, { method: "DELETE" })
+        if (alBorrar) await alBorrar()
+      } catch (error) {
+        alert(error.message)
+        boton.disabled = false
+      }
+    })
+  })
+}
+
 async function cargarRealizados() {
   const tabla = vista.querySelector("#realizados-tabla")
   const cuenta = vista.querySelector("#realizados-cuenta")
@@ -419,8 +515,9 @@ async function cargarRealizados() {
     const filas = cuerpo.realizados || []
     if (cuenta) cuenta.textContent = String(filas.length)
     tabla.innerHTML = filas.length
-      ? envolverTabla(`<div class="tabla-marco tabla-diferencias"><table><thead><tr><th>DÍA DEL CARGUE</th><th>DOCUMENTO</th><th>CLIENTE</th><th>REFERENCIA</th><th class="num">CANTIDAD</th></tr></thead><tbody>${filas.map((fila) => `<tr><td>${escapar(diaVisible(fila.fecha) || "—")}</td><td>${escapar(fila.documento)}</td><td>${escapar(fila.cliente || "—")}</td><td>${escapar(fila.referencia || "—")}</td><td class="num">${escapar(fila.cantidad ?? "—")}</td></tr>`).join("")}</tbody></table></div>`, { pista: false })
+      ? envolverTabla(filasRealizados(filas, { conEliminar: true }), { pista: false })
       : `<p class="ayuda">Todavía no hay cargues guardados.</p>`
+    enlazarBorrarRealizados(tabla, cargarRealizados)
   } catch (error) {
     tabla.innerHTML = `<p class="estado estado-error">${escapar(error.message)}</p>`
   }
@@ -618,27 +715,39 @@ function vistaRevision(guardado) {
     ? `<p class="ayuda">Archivo en uso: <strong>${escapar(guardado.archivo)}</strong>${guardado.fecha ? ` · cargado ${escapar(fechaVisible(guardado.fecha))}` : ""}. Al recargar, y cada 15 segundos, el cruce se actualiza con lo que guardó Logística.</p>`
     : `<p class="ayuda">Carga el Excel una vez. Después queda guardado y el cruce se actualiza con lo que registra Logística.</p>`
   return `
-    <div class="revision-fija">
-      ${regresoAdmin()}
-      <div class="panel-cabecera">
-        <h2>Paso de comprobantes entre empresas</h2>
-        <p class="ayuda">Cada renglón se relaciona con Logística por el documento SIMED y por la referencia de la caja.</p>
-      </div>
-      ${archivo}
-      <form id="plano" class="barra-filtros"${conservado ? ` data-conservado="1"` : ""}>
-        <label>${conservado ? "Reemplazar archivo" : "Archivo Excel"}<input name="excel" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"${conservado ? "" : " required"} /></label>
-        <button class="btn btn-primary" type="submit">${conservado ? "Reemplazar y cruzar" : "Cargar y cruzar"}</button>
-        <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
-      </form>
+    ${regresoAdmin()}
+    <div class="panel-cabecera">
+      <h2>Paso de comprobantes entre empresas</h2>
+      <p class="ayuda">Cada renglón se relaciona con Logística por el documento SIMED y por la referencia de la caja.</p>
     </div>
-    <div id="resultado" data-firma="${escapar(firmaResultado(guardado?.resultado, guardado?.realizados))}">${bloqueResultado(guardado)}</div>
+    <div class="pestanas" role="tablist" data-vista="contabilidad">
+      <button type="button" class="pestana activa" data-pestana="realizados">Realizados</button>
+      <button type="button" class="pestana" data-pestana="cruce">Cruce</button>
+    </div>
+    <section data-panel="realizados">
+      <details class="desplegable realizado" data-desplegable="realizados" open>
+        <summary>Realizados <span id="realizados-cuenta-revision"></span></summary>
+        <div class="cuerpo" id="realizados-revision"></div>
+      </details>
+    </section>
+    <section data-panel="cruce" hidden>
+      <div class="revision-fija">
+        ${archivo}
+        <form id="plano" class="barra-filtros"${conservado ? ` data-conservado="1"` : ""}>
+          <label>${conservado ? "Reemplazar archivo" : "Archivo Excel"}<input name="excel" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"${conservado ? "" : " required"} /></label>
+          <button class="btn btn-primary" type="submit">${conservado ? "Reemplazar y cruzar" : "Cargar y cruzar"}</button>
+          <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
+        </form>
+      </div>
+      <div id="resultado" data-firma="${escapar(firmaResultado(guardado?.resultado, guardado?.realizados))}"></div>
+    </section>
   `
 }
 
 function apartadoRealizados(lista) {
   const filas = lista || []
   const cuerpo = filas.length
-    ? `<div class="tabla-marco tabla-diferencias"><table><thead><tr><th>DÍA DEL CARGUE</th><th>DOCUMENTO</th><th>CLIENTE</th><th>REFERENCIA</th><th>CANTIDAD</th></tr></thead><tbody>${filas.map((fila) => `<tr><td>${escapar(fechaVisible(fila.fecha) || "—")}</td><td>${escapar(fila.documento)}</td><td>${escapar(fila.cliente || "—")}</td><td>${escapar(fila.referencia || "—")}</td><td>${escapar(fila.cantidad ?? "—")}</td></tr>`).join("")}</tbody></table></div>`
+    ? filasRealizados(filas, { conEliminar: true })
     : `<p class="ayuda">Logística todavía no registra documentos.</p>`
   return `<details class="desplegable realizado"><summary>Realizados <span>${filas.length}</span></summary><div class="cuerpo">${cuerpo}</div></details>`
 }
@@ -649,9 +758,8 @@ function leyendaRevision() {
 
 function bloqueResultado(guardado) {
   const resultado = guardado?.resultado
-  const hechos = apartadoRealizados(guardado?.realizados)
-  if (resultado?.encabezados?.length) return `${hechos}${tablaRevision(resultado)}`
-  return `${hechos}<p class="ayuda">Carga el Excel para cruzarlo con el documento SIMED y la referencia que registró Logística.</p>`
+  if (resultado?.encabezados?.length) return tablaRevision(resultado)
+  return `<p class="ayuda">Carga el Excel para cruzarlo con el documento SIMED y la referencia que registró Logística.</p>`
 }
 
 function detenerRefresco() {
@@ -661,14 +769,25 @@ function detenerRefresco() {
 
 function pintarResultado(guardado) {
   const zona = vista.querySelector("#resultado")
-  if (!zona) return
-  const abierto = zona.querySelector("details.desplegable")?.open
-  zona.dataset.firma = firmaResultado(guardado?.resultado, guardado?.realizados)
-  zona.innerHTML = bloqueResultado(guardado)
-  if (abierto) {
-    const detalle = zona.querySelector("details.desplegable")
-    if (detalle) detalle.open = true
+  const realizados = vista.querySelector("#realizados-revision")
+  if (!zona && !realizados) return
+  if (zona) {
+    zona.dataset.firma = firmaResultado(guardado?.resultado, guardado?.realizados)
+    zona.innerHTML = bloqueResultado(guardado)
   }
+  if (realizados) {
+    const filas = guardado?.realizados || []
+    const cuenta = vista.querySelector("#realizados-cuenta-revision")
+    if (cuenta) cuenta.textContent = String(filas.length)
+    realizados.innerHTML = filas.length
+      ? filasRealizados(filas, { conEliminar: true })
+      : `<p class="ayuda">Logística todavía no registra documentos.</p>`
+    enlazarBorrarRealizados(realizados, async () => {
+      const nuevo = await api("/api/paso/revision")
+      pintarResultado(nuevo)
+    })
+  }
+  recordarDesplegables(vista.querySelector(".panel"))
   enlazarCeldas()
 }
 
@@ -684,6 +803,8 @@ async function pantallaContabilidad() {
     guardado = { resultado: null, aviso: error.message }
   }
   panel(vistaRevision(guardado))
+  enlazarPestanas(vista.querySelector(".panel"))
+  pintarResultado(guardado)
   if (guardado.aviso) {
     const aviso = vista.querySelector("#aviso")
     if (aviso) aviso.textContent = guardado.aviso
@@ -742,7 +863,6 @@ function enlazarCeldas() {
 }
 
 function enlazarRevision() {
-  enlazarCeldas()
   iniciarRefresco()
   vista.querySelector("#plano")?.addEventListener("submit", async (evento) => {
     evento.preventDefault()
@@ -755,6 +875,8 @@ function enlazarRevision() {
       const cuerpo = await respuesta.json().catch(() => ({}))
       if (!respuesta.ok) throw new Error(cuerpo.error || "No se pudo cruzar el archivo.")
       panel(vistaRevision(cuerpo))
+      enlazarPestanas(vista.querySelector(".panel"))
+      pintarResultado(cuerpo)
       enlazarRevision()
     } catch (error) {
       aviso.textContent = error.message
@@ -838,13 +960,13 @@ function tablaRevision(resultado) {
     ? `<p class="chip chip-ok">Sin diferencias</p>`
     : `<p class="chip chip-alerta">${conDiferencias.length} renglones con diferencias</p>`
   const apartado = conDiferencias.length
-    ? `<details class="desplegable">
+    ? `<details class="desplegable" data-desplegable="diferencias" open>
         <summary>Diferencias <span>${conDiferencias.length}</span></summary>
         <div class="cuerpo">
           <div class="tabla-marco tabla-diferencias"><table><thead><tr><th>DOCUMENTO</th><th>REFERENCIA</th><th>CLIENTE</th><th>CENTRO CARGADO</th><th>CENTRO CORRECTO</th><th>QUÉ REVISAR</th></tr></thead><tbody>${conDiferencias.map((fila) => `<tr class="alerta"><td>${escapar(`${fila.valores?.[0] || ""}${fila.valores?.[1] || ""}-${fila.valores?.[2] || ""}`)}</td><td>${escapar(fila.referencia || "—")}</td><td>${escapar(fila.cliente || "Sin cliente en el H7")}</td><td>${escapar(fila.centroRegistrado || "Vacío")}</td><td>${escapar(fila.centroEsperado || "—")}</td><td class="motivo">${escapar(fila.motivo)}</td></tr>`).join("")}</tbody></table></div>
         </div>
       </details>`
-    : ""
+    : `<details class="desplegable" data-desplegable="diferencias" open><summary>Diferencias <span>0</span></summary><div class="cuerpo"><p class="ayuda">No hay diferencias.</p></div></details>`
   const pendientes = (resultado.pendientesLogistica || []).map((linea) => `<li>${escapar(linea.clave)} · ${escapar(linea.motivo)}</li>`).join("")
   const titulos = [...COLUMNAS_REVISION, COLUMNA_REGISTRO_LOGISTICA]
   const cuerpo = (resultado.filas || []).map((fila) => {
@@ -869,9 +991,14 @@ function tablaRevision(resultado) {
       ${leyendaRevision()}
       ${apartado}
       ${resultado.resumen?.sinDiferencias ? "" : `<p id="detalle" class="ayuda">Selecciona una celda marcada para ver el detalle.</p>`}
-      ${pendientes ? `<h3>Pendiente de cruce</h3><ul>${pendientes}</ul>` : ""}
+      ${pendientes ? `<details class="desplegable" data-desplegable="pendientes"><summary>Pendiente de cruce <span>${(resultado.pendientesLogistica || []).length}</span></summary><div class="cuerpo"><ul>${pendientes}</ul></div></details>` : ""}
     </div>
-    ${envolverTabla(`<div class="tabla-marco tabla-ancha"><table><thead><tr>${titulos.map((encabezado) => `<th>${escapar(encabezado)}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table></div>`)}
+    <details class="desplegable" data-desplegable="excel">
+      <summary>Excel cruzado <span>${(resultado.filas || []).length}</span></summary>
+      <div class="cuerpo">
+        ${envolverTabla(`<div class="tabla-marco tabla-ancha"><table><thead><tr>${titulos.map((encabezado) => `<th>${escapar(encabezado)}</th>`).join("")}</tr></thead><tbody>${cuerpo}</tbody></table></div>`)}
+      </div>
+    </details>
   `
 }
 
@@ -947,7 +1074,7 @@ function pantallaUso() {
     <h3>Contabilidad</h3>
     <p class="ayuda">Sube una vez el Excel de paso de comprobantes. Queda guardado: al recargar, y cada 15 segundos, se vuelve a cruzar con lo que Logística haya guardado. El encabezado de las columnas se queda fijo al bajar. Hacia los lados solo se mueve la tabla. El centro de costo correcto es 309 para Olímpica y 600 para los demás. Las unidades se comparan con las que Logística registró para ese documento y esa referencia. Si falta el cruce o no coinciden, la celda queda marcada y el detalle está en Diferencias. Realizados lista los documentos que ya se cargaron, con el día, el cliente, la referencia y la cantidad.</p>
     <h3>Administrador</h3>
-    <p class="ayuda">Puede abrir Logística y Contabilidad. En Usuarios crea, edita y elimina las cuentas. Siempre debe quedar al menos un administrador, y no se puede borrar la cuenta con la que se entró. Esta guía no aparece para los otros roles.</p>
+    <p class="ayuda">Puede abrir Logística y Contabilidad. En Usuarios crea, edita y elimina las cuentas. Siempre debe quedar al menos un administrador, y no se puede borrar la cuenta con la que se entró. En Realizados puede eliminar un documento cargado por error. Esta guía no aparece para los otros roles.</p>
   `)
 }
 
@@ -980,22 +1107,33 @@ function dibujarUsuarios(cuentas, edicion = null) {
     <p class="regreso"><a href="#admin">Volver al inicio</a></p>
     <div class="panel-cabecera">
       <h2>Usuarios</h2>
-      <p class="ayuda">${edicion ? `Editando ${escapar(edicion.usuario)}. Deja la clave vacía si no quieres cambiarla.` : "Crea una cuenta para Logística, Contabilidad o Administrador."}</p>
+      <p class="ayuda">${edicion ? `Editando ${escapar(edicion.usuario)}. Deja la clave vacía si no quieres cambiarla.` : "El usuario admite letras, números, un punto y arroba, de 3 a 40 caracteres."}</p>
     </div>
-    <form id="cuenta" class="rejilla-cuenta">
-      <input type="hidden" name="original" value="${escapar(edicion?.usuario || "")}" />
-      <label>Usuario<input name="usuario" type="text" maxlength="80" required value="${escapar(edicion?.usuario || "")}" /></label>
-      <label>Nombre<input name="nombre" type="text" maxlength="80" required value="${escapar(edicion?.nombre || "")}" /></label>
-      <label>Perfil<select name="perfil">${opciones}</select></label>
-      <label>Clave<input name="clave" type="password" maxlength="80" ${edicion ? "" : "required"} placeholder="${edicion ? "Sin cambio" : ""}" /></label>
-      <div class="acciones">
-        <button class="btn btn-primary" type="submit">${edicion ? "Guardar cambios" : "Agregar"}</button>
-        ${edicion ? `<button class="btn btn-ghost" type="button" id="cancelar-cuenta">Cancelar</button>` : ""}
-      </div>
-      <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
-    </form>
-    ${envolverTabla(`<div class="tabla-marco tabla-diferencias"><table><thead><tr><th>USUARIO</th><th>NOMBRE</th><th>PERFIL</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`, { pista: false })}
+    <div class="pestanas" role="tablist" data-vista="usuarios">
+      <button type="button" class="pestana activa" data-pestana="cuentas">Usuarios</button>
+    </div>
+    <section data-panel="cuentas">
+      <details class="desplegable" data-desplegable="cuentas" open>
+        <summary>Cuentas <span>${cuentas.length}</span></summary>
+        <div class="cuerpo">
+          <form id="cuenta" class="rejilla-cuenta">
+            <input type="hidden" name="original" value="${escapar(edicion?.usuario || "")}" />
+            <label>Usuario<input name="usuario" type="text" maxlength="40" required value="${escapar(edicion?.usuario || "")}" /></label>
+            <label>Nombre<input name="nombre" type="text" maxlength="80" required value="${escapar(edicion?.nombre || "")}" /></label>
+            <label>Perfil<select name="perfil">${opciones}</select></label>
+            <label>Clave<input name="clave" type="password" maxlength="80" ${edicion ? "" : "required"} placeholder="${edicion ? "Sin cambio" : ""}" /></label>
+            <div class="acciones">
+              <button class="btn btn-primary" type="submit">${edicion ? "Guardar cambios" : "Agregar"}</button>
+              ${edicion ? `<button class="btn btn-ghost" type="button" id="cancelar-cuenta">Cancelar</button>` : ""}
+            </div>
+            <p class="aviso" id="aviso" role="alert" aria-live="polite"></p>
+          </form>
+          ${envolverTabla(`<div class="tabla-marco tabla-diferencias"><table><thead><tr><th>USUARIO</th><th>NOMBRE</th><th>PERFIL</th><th></th></tr></thead><tbody>${filas}</tbody></table></div>`, { pista: false })}
+        </div>
+      </details>
+    </section>
   `)
+  enlazarPestanas(vista.querySelector(".panel"))
   vista.querySelector("#cancelar-cuenta")?.addEventListener("click", () => dibujarUsuarios(cuentas))
   vista.querySelectorAll("[data-editar]").forEach((boton) => {
     boton.addEventListener("click", () => dibujarUsuarios(cuentas, cuentas.find((cuenta) => cuenta.usuario === boton.dataset.editar)))
@@ -1074,7 +1212,12 @@ async function dibujar() {
 }
 
 salir.addEventListener("click", async () => {
+  const regreso = typeof sesion.volver === "string" && /^https?:\/\//i.test(sesion.volver) ? sesion.volver : ""
   await api("/api/paso/sesion", { method: "DELETE" }).catch(() => {})
+  if (regreso) {
+    location.href = regreso
+    return
+  }
   sesion = { perfil: null, usuario: null }
   entrada()
 })

@@ -47,4 +47,14 @@ if errorlevel 1 (
 )
 
 echo Cambios traidos desde %REMOTO% en la rama %RAMA%.
+echo.
+echo Reiniciando solo Cajas. Inventarios no se toca.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0reiniciar-cajas.ps1"
+if errorlevel 1 (
+  echo Cajas no respondio despues del reinicio. Revisa la ventana o ejecuta reiniciar.bat.
+  pause
+  exit /b 1
+)
+
+echo Cajas actualizado: http://192.168.20.205:3002/
 pause

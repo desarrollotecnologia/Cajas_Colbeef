@@ -151,6 +151,14 @@ export function prepararMysql() {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
       `)
       await db.query(`
+        CREATE TABLE IF NOT EXISTS cuenta (
+          usuario VARCHAR(40) NOT NULL PRIMARY KEY,
+          nombre VARCHAR(80) NOT NULL,
+          perfil VARCHAR(20) NOT NULL,
+          clave VARCHAR(80) NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+      `)
+      await db.query(`
         CREATE TABLE IF NOT EXISTS archivo_contable (
           id TINYINT NOT NULL PRIMARY KEY,
           nombre VARCHAR(255) NOT NULL,
@@ -207,6 +215,11 @@ export async function leerDocumentosMysql() {
     }
   }
   return guardados
+}
+
+export async function eliminarDocumentoMysql(detalleId, vehiculoId) {
+  const resultado = await consultar("DELETE FROM documento WHERE detalle_id = ? AND vehiculo_id = ?", [detalleId, vehiculoId])
+  return Number(resultado?.affectedRows || 0)
 }
 
 export async function guardarDocumentosMysql(registros, usuario) {
@@ -301,6 +314,28 @@ export async function guardarResultadoMysql(resultado, extra = {}) {
     await consultar("UPDATE archivo_contable SET nombre = ?, fecha = ?, resultado = ? WHERE id = 1", [archivo || actual.nombre, fecha, texto])
   }
   return { fecha, archivo, resultado }
+}
+
+export async function leerCuentasMysql() {
+  return consultar("SELECT usuario, nombre, perfil, clave FROM cuenta ORDER BY usuario")
+}
+
+export async function insertarCuentaMysql(cuenta) {
+  await consultar(
+    "INSERT INTO cuenta (usuario, nombre, perfil, clave) VALUES (?, ?, ?, ?)",
+    [cuenta.usuario, cuenta.nombre, cuenta.perfil, cuenta.clave],
+  )
+}
+
+export async function actualizarCuentaMysql(anterior, cuenta) {
+  await consultar(
+    "UPDATE cuenta SET usuario = ?, nombre = ?, perfil = ?, clave = ? WHERE usuario = ?",
+    [cuenta.usuario, cuenta.nombre, cuenta.perfil, cuenta.clave, anterior],
+  )
+}
+
+export async function eliminarCuentaMysql(usuario) {
+  await consultar("DELETE FROM cuenta WHERE usuario = ?", [usuario])
 }
 
 export async function leerResultadoMysql() {
